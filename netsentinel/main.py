@@ -1,9 +1,36 @@
+from parser import analyze_pcap
+from detection import detect_port_scans
+
+
 def main():
     print("================================")
-    print("       NetSentinel v0.1")
+    print("       NetSentinel v0.3")
     print("  Network Security Analyzer")
     print("================================")
-    print("System initialized successfully.")
+
+    file_path = input("Enter PCAP file path: ").strip().strip('"')
+
+    try:
+        analyze_pcap(file_path)
+
+        print("\n--- Security Scan Results ---")
+
+        alerts = detect_port_scans(file_path)
+
+        if alerts:
+            for alert in alerts:
+                print(
+                    f"[ALERT] Possible port scan: "
+                    f"{alert['source']} -> {alert['destination']} "
+                    f"({alert['port_count']} unique ports)"
+                )
+        else:
+            print("No suspicious port scanning detected.")
+
+    except FileNotFoundError:
+        print("Error: PCAP file not found.")
+    except Exception as error:
+        print(f"Error analyzing PCAP: {error}")
 
 
 if __name__ == "__main__":

@@ -2,65 +2,53 @@ from parser import analyze_pcap
 from detection import (
     detect_port_scans,
     detect_traffic_anomalies,
-    detect_syn_floods
+    detect_syn_floods,
 )
+from alerts import format_alert
 
 
 def main():
     print("================================")
-    print("       NetSentinel v0.3")
+    print("       NetSentinel v0.5")
     print("  Network Security Analyzer")
     print("================================")
 
-    file_path = input("Enter PCAP file path: ").strip().strip('"')
+    file_path = input(
+        "Enter PCAP file path: "
+    ).strip().strip('"')
 
     try:
         analyze_pcap(file_path)
 
-        print("\n--- Security Scan Results ---")
+        print("\n--- Running Security Detection ---")
 
-        alerts = detect_port_scans(file_path)
+        port_scans = detect_port_scans(file_path)
 
-        if alerts:
-            for alert in alerts:
-                print(
-                    f"[ALERT] Possible port scan detected!\n"
-                    f"  Source: {alert['source']}\n"
-                    f"  Destination: {alert['destination']}\n"
-                    f"  Unique ports: {alert['port_count']}\n"
-                    f"  Time window: {alert['time_window']} seconds"
-                )
-        else:
-                print("No suspicious port scanning detected.")
-        print("\n--- Traffic Anomaly Detection ---")
+        for alert in port_scans:
+            alert["type"] = "Port Scan"
 
-        anomalies = detect_traffic_anomalies(file_path)
-
-        if anomalies:
-            for anomaly in anomalies:
-                print(
-                    f"[WARNING] High traffic volume detected!\n"
-                    f"  Source: {anomaly['source']}\n"
-                    f"  Packets: {anomaly['packet_count']}\n"
-                    f"  Window: {anomaly['time_window']} seconds"
-                )
-        else:
-            print("No traffic anomalies detected.")
-            print("\n--- SYN Flood Detection ---")
-
+        traffic_alerts = detect_traffic_anomalies(file_path)
         syn_alerts = detect_syn_floods(file_path)
 
-        if syn_alerts:
-            for alert in syn_alerts:
-                print(
-                    f"[ALERT] Potential SYN flood detected!\n"
-                    f"  Source: {alert['source']}\n"
-                    f"  Destination: {alert['destination']}\n"
-                    f"  SYN packets: {alert['syn_count']}\n"
-                    f"  Time window: {alert['time_window']} seconds"
-                )
+        all_alerts = (
+            port_scans
+            + traffic_alerts
+            + syn_alerts
+        )
+
+        print("\n--- Security Alerts ---")
+
+        if all_alerts:
+            for alert in all_alerts:
+                print(format_alert(alert))
+                print("-" * 40)
         else:
-            print("No SYN flood activity detected.")
+            print("No suspicious activity detected.")
+
+        print(
+            f"\nAnalysis complete. "
+            f"Total alerts: {len(all_alerts)}"
+        )
 
     except FileNotFoundError:
         print("Error: PCAP file not found.")

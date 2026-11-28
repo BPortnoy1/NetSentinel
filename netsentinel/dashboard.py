@@ -18,6 +18,92 @@ st.caption("Network Security Monitoring & Threat Detection")
 
 st.divider()
 
+from analytics import analyze_traffic
+
+st.header("Network Traffic Analysis")
+
+pcap_path = st.text_input(
+    "PCAP file path",
+    value="samples/test.pcap",
+    help="Enter a local PCAP file path."
+)
+
+if st.button("Analyze Network Traffic", type="primary"):
+    try:
+        with st.spinner("Analyzing network packets..."):
+            st.session_state["traffic_results"] = (
+                analyze_traffic(pcap_path)
+            )
+            st.session_state["analyzed_file"] = pcap_path
+
+    except Exception as error:
+        st.session_state.pop("traffic_results", None)
+        st.error(f"Unable to analyze PCAP: {error}")
+
+if "traffic_results" in st.session_state:
+    results = st.session_state["traffic_results"]
+
+    st.success(
+        f"Analysis complete: "
+        f"{st.session_state['analyzed_file']}"
+    )
+
+    # Network overview
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Total Packets",
+        results["total_packets"]
+    )
+    col2.metric(
+        "Unique Source IPs",
+        results["unique_sources"]
+    )
+    col3.metric(
+        "Unique Destination IPs",
+        results["unique_destinations"]
+    )
+
+    st.divider()
+
+    # Traffic timeline
+    st.subheader("Network Traffic Over Time")
+
+    if not results["timeline"].empty:
+        st.line_chart(
+            results["timeline"],
+            x="time",
+            y="packets"
+        )
+    else:
+        st.info("No IP traffic found in this capture.")
+
+    # Protocol and source visualizations
+    left, right = st.columns(2)
+
+    with left:
+        st.subheader("Protocol Distribution")
+
+        if not results["protocols"].empty:
+            st.bar_chart(
+                results["protocols"],
+                x="protocol",
+                y="packets"
+            )
+
+    with right:
+        st.subheader("Top 10 Source IPs")
+
+        if not results["top_sources"].empty:
+            st.bar_chart(
+                results["top_sources"],
+                x="source_ip",
+                y="packets",
+                horizontal=True
+            )
+
+st.divider()
+
 # Load saved security alerts
 alerts = get_alerts()
 

@@ -1,5 +1,5 @@
 from parser import analyze_pcap
-from detection import detect_port_scans
+from detection import detect_port_scans, detect_traffic_anomalies
 
 
 def main():
@@ -27,8 +27,21 @@ def main():
                     f"  Time window: {alert['time_window']} seconds"
                 )
         else:
-            print("No suspicious port scanning detected.")
+                print("No suspicious port scanning detected.")
+        print("\n--- Traffic Anomaly Detection ---")
 
+        anomalies = detect_traffic_anomalies(file_path)
+
+        if anomalies:
+            for anomaly in anomalies:
+                print(
+                    f"[WARNING] High traffic volume detected!\n"
+                    f"  Source: {anomaly['source']}\n"
+                    f"  Packets: {anomaly['packet_count']}\n"
+                    f"  Window: {anomaly['time_window']} seconds"
+                )
+        else:
+            print("No traffic anomalies detected.")
     except FileNotFoundError:
         print("Error: PCAP file not found.")
     except Exception as error:

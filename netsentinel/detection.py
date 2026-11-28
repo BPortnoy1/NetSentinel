@@ -55,3 +55,45 @@ def detect_port_scans(file_path, threshold=10, time_window=60):
                 break
 
     return alerts
+
+def detect_traffic_anomalies(
+    file_path,
+    threshold=100,
+    time_window=10
+):
+    from collections import defaultdict, deque
+    from scapy.all import PcapReader, IP
+
+    traffic = defaultdict(list)
+
+    # Collect timestamps for each source IP
+    with PcapReader(file_path) as packets:
+        for packet in packets:
+            if IP in packet:
+                source = packet[IP].src
+                timestamp = float(packet.time)
+                traffic[source].append(timestamp)
+
+    alerts = []
+
+    for source, timestamps in traffic.items():
+        timestamps.sort()
+        window = deque()
+
+        for timestamp in timestamps:
+            window.append(timestamp)
+
+            # Remove packets outside the time window
+            while window and timestamp - window[0] > time_window:
+                window.popleft()
+
+            if len(window) >= threshold:
+                alerts.append({
+                    "source": source,
+                    "packet_count": len(window),
+                    "time_window": time_window,
+                    "type": "High Traffic Volume"
+                })
+                break
+
+    return alerts

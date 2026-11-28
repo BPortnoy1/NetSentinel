@@ -97,3 +97,51 @@ def detect_traffic_anomalies(
                 break
 
     return alerts
+def detect_syn_floods(
+    file_path,
+    threshold=100,
+    time_window=10
+):
+    from collections import defaultdict, deque
+    from scapy.all import PcapReader, IP, TCP
+
+    connections = defaultdict(list)
+
+    with PcapReader(file_path) as packets:
+        for packet in packets:
+            if IP in packet and TCP in packet:
+                flags = int(packet[TCP].flags)
+
+                # Only count SYN packets without ACK
+                if flags & 0x02 and not flags & 0x10:
+                    source = packet[IP].src
+                    destination = packet[IP].dst
+                    timestamp = float(packet.time)
+
+                    connections[(source, destination)].append(timestamp)
+
+    alerts = []
+
+    for (source, destination), timestamps in connections.items():
+        timestamps.sort()
+        window = deque()
+
+        for timestamp in timestamps:
+            window.append(timestamp)
+
+            # Remove packets outside the time window
+            while window and timestamp - window[0] > time_window:
+                window.popleft()
+
+            if len(window) >= threshold:
+                alerts.append({
+                    "type": "Potential SYN Flood",
+                    "source": source,
+                    "destination": destination,
+                    "syn_count": len(window),
+                    "time_window": time_window
+                })
+                break
+
+    return alerts
+

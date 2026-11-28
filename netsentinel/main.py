@@ -1,5 +1,9 @@
 from parser import analyze_pcap
-from detection import detect_port_scans, detect_traffic_anomalies
+from detection import (
+    detect_port_scans,
+    detect_traffic_anomalies,
+    detect_syn_floods
+)
 
 
 def main():
@@ -42,6 +46,22 @@ def main():
                 )
         else:
             print("No traffic anomalies detected.")
+            print("\n--- SYN Flood Detection ---")
+
+        syn_alerts = detect_syn_floods(file_path)
+
+        if syn_alerts:
+            for alert in syn_alerts:
+                print(
+                    f"[ALERT] Potential SYN flood detected!\n"
+                    f"  Source: {alert['source']}\n"
+                    f"  Destination: {alert['destination']}\n"
+                    f"  SYN packets: {alert['syn_count']}\n"
+                    f"  Time window: {alert['time_window']} seconds"
+                )
+        else:
+            print("No SYN flood activity detected.")
+
     except FileNotFoundError:
         print("Error: PCAP file not found.")
     except Exception as error:

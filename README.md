@@ -7,6 +7,12 @@ that analyzes PCAP network captures, identifies
 potentially suspicious traffic, and visualizes
 security findings through a Streamlit dashboard.
 
+## Dashboard Preview
+
+![NetSentinel Dashboard](screenshots/dashboard.png)
+
+![NetSentinel Security](screenshots/security.png)
+
 ## Features
 
 - PCAP traffic analysis using Scapy

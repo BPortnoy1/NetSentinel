@@ -5,7 +5,8 @@ from detection import (
     detect_syn_floods,
 )
 from alerts import format_alert
-
+from alerts import classify_severity
+from database import initialize_database, save_alert
 
 def main():
     print("================================")
@@ -17,6 +18,7 @@ def main():
         "Enter PCAP file path: "
     ).strip().strip('"')
 
+    initialize_database()
     try:
         analyze_pcap(file_path)
 
@@ -40,8 +42,18 @@ def main():
 
         if all_alerts:
             for alert in all_alerts:
+                severity = classify_severity(alert)
+
+                # Display the alert
                 print(format_alert(alert))
                 print("-" * 40)
+
+                # Save the alert to SQLite
+                save_alert(alert, severity)
+
+            print(
+                f"\nSaved {len(all_alerts)} alerts to database."
+            )
         else:
             print("No suspicious activity detected.")
 

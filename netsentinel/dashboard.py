@@ -231,3 +231,60 @@ if not filtered_df.empty:
     )
 else:
     st.info("No alerts match the selected filters.")
+
+# -------------------------
+# Export Security Reports
+# -------------------------
+
+st.divider()
+st.header("Export Security Reports")
+
+st.write(
+    "Download security alerts for further analysis "
+    "or incident investigation."
+)
+
+# Use the currently filtered security alerts
+export_df = filtered_df.copy()
+
+if not export_df.empty:
+
+    # Export as CSV
+    csv_data = export_df.to_csv(index=False).encode("utf-8")
+
+    # Export as JSON
+    json_data = export_df.to_json(
+        orient="records",
+        indent=4,
+        date_format="iso"
+    )
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.download_button(
+            label="Download CSV Report",
+            data=csv_data,
+            file_name="netsentinel_alerts.csv",
+            mime="text/csv",
+            use_container_width=True
+        )
+
+    with col2:
+        st.download_button(
+            label="Download JSON Report",
+            data=json_data,
+            file_name="netsentinel_alerts.json",
+            mime="application/json",
+            use_container_width=True
+        )
+
+    st.success(
+        f"{len(export_df)} alerts ready for export."
+    )
+
+else:
+    st.info(
+        "No alerts available for export. "
+        "Adjust the filters or analyze a PCAP file."
+    )

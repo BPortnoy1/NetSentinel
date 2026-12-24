@@ -1,118 +1,165 @@
+"""Regression tests using synthetic offline PCAP fixtures only."""
+
 import sys
 from pathlib import Path
 
 import pytest
 from scapy.all import IP, TCP, UDP, wrpcap
 
-# Import detection.py from the netsentinel folder
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(PROJECT_ROOT / "netsentinel"))
+sys.path.insert(
+    0, str(Path(__file__).resolve().parents[1] / "netsentinel")
+)
 
+from alerts import classify_severity
 from detection import (
     detect_port_scans,
-    detect_traffic_anomalies,
     detect_syn_floods,
+    detect_traffic_anomalies
 )
 
 
-def save_capture(tmp_path, packets):
-    """Write test packets into a temporary PCAP."""
-    file_path = tmp_path / "test.pcap"
-    wrpcap(str(file_path), packets)
-    return str(file_path)
-
-
-def test_port_scan_detected(tmp_path):
-    """20 distinct TCP ports should trigger detection."""
+def capture(tmp_path, kind, events):
     packets = []
 
-    for i, port in enumerate(range(20, 40)):
+    for offset, port in events:
+        transport = (
+            UDP(dport=port)
+            if kind == "udp"
+            else TCP(
+                dport=port,
+                flags="A" if kind == "ack" else "S"
+            )
+        )
+
         packet = (
             IP(src="192.0.2.10", dst="192.0.2.20")
-            / TCP(dport=port, flags="S")
+            / transport
         )
-        packet.time = 1000 + i * 0.1
+
+        packet.time = 1000 + offset
         packets.append(packet)
 
-    file_path = save_capture(tmp_path, packets)
+    path = tmp_path / "synthetic.pcap"
+    wrpcap(str(path), packets)
 
-    alerts = detect_port_scans(file_path)
+    return str(path)
+
+
+@pytest.mark.parametrize(
+    "detector,kind,key,count,severity",
+    [
+        (detect_port_scans, "syn", "port_count", 10, "MEDIUM"),
+        (detect_port_scans, "syn", "port_count", 20, "MEDIUM"),
+        (detect_port_scans, "syn", "port_count", 50, "HIGH"),
+        (detect_port_scans, "syn", "port_count", 100, "CRITICAL"),
+
+        (detect_syn_floods, "syn", "syn_count", 100, "MEDIUM"),
+        (detect_syn_floods, "syn", "syn_count", 120, "MEDIUM"),
+        (detect_syn_floods, "syn", "syn_count", 200, "HIGH"),
+        (detect_syn_floods, "syn", "syn_count", 500, "CRITICAL"),
+
+        (detect_traffic_anomalies, "udp", "packet_count", 100, "MEDIUM"),
+        (detect_traffic_anomalies, "udp", "packet_count", 120, "MEDIUM"),
+        (detect_traffic_anomalies, "udp", "packet_count", 500, "HIGH"),
+        (detect_traffic_anomalies, "udp", "packet_count", 1000, "CRITICAL"),
+    ]
+)
+def test_peak_count_and_severity(
+    tmp_path, detector, kind, key, count, severity
+):
+    events = [
+        (i / 1000, 10000 + i if key == "port_count" else 443)
+        for i in range(count)
+    ]
+
+    alerts = detector(capture(tmp_path, kind, events))
 
     assert len(alerts) == 1
-    assert alerts[0]["port_count"] == 10
+    assert alerts[0][key] == count
+    assert classify_severity(alerts[0]) == severity
 
 
 def test_normal_traffic_not_flagged(tmp_path):
-    """A few packets should not trigger any detector."""
-    packets = []
+    path = capture(
+        tmp_path, "ack", [(i, 443) for i in range(5)]
+    )
 
-    for i in range(5):
-        packet = (
-            IP(src="192.0.2.10", dst="192.0.2.20")
-            / TCP(dport=443, flags="A")
-        )
-        packet.time = 1000 + i
-        packets.append(packet)
-
-    file_path = save_capture(tmp_path, packets)
-
-    assert detect_port_scans(file_path) == []
-    assert detect_traffic_anomalies(file_path) == []
-    assert detect_syn_floods(file_path) == []
-
-
-def test_syn_flood_detected(tmp_path):
-    """120 SYN packets within 10 seconds should be detected."""
-    packets = []
-
-    for i in range(120):
-        packet = (
-            IP(src="192.0.2.10", dst="192.0.2.20")
-            / TCP(sport=40000 + i, dport=80, flags="S")
-        )
-        packet.time = 1000 + i * 0.05
-        packets.append(packet)
-
-    file_path = save_capture(tmp_path, packets)
-
-    alerts = detect_syn_floods(file_path)
-
-    assert len(alerts) == 1
-    assert alerts[0]["syn_count"] == 100
-
-
-def test_high_traffic_detected(tmp_path):
-    """120 UDP packets within 10 seconds should be detected."""
-    packets = []
-
-    for i in range(120):
-        packet = (
-            IP(src="192.0.2.10", dst="192.0.2.20")
-            / UDP(sport=50000, dport=53)
-        )
-        packet.time = 1000 + i * 0.05
-        packets.append(packet)
-
-    file_path = save_capture(tmp_path, packets)
-
-    alerts = detect_traffic_anomalies(file_path)
-
-    assert len(alerts) == 1
-    assert alerts[0]["packet_count"] == 100
+    for detector in (
+        detect_port_scans,
+        detect_syn_floods,
+        detect_traffic_anomalies
+    ):
+        assert detector(path) == []
 
 
 def test_slow_port_scan_not_flagged(tmp_path):
-    """20 ports spread over several minutes should not trigger."""
-    packets = []
+    path = capture(
+        tmp_path,
+        "syn",
+        [(i * 70, 10000 + i) for i in range(20)]
+    )
 
-    for i, port in enumerate(range(20, 40)):
-        packet = (
-            IP(src="192.0.2.10", dst="192.0.2.20")
-            / TCP(dport=port, flags="S")
-        )
-        packet.time = 1000 + i * 70
-        packets.append(packet)
+    assert detect_port_scans(path) == []
 
-    file_path = save_capture(tmp_path, packets)
 
-    assert detect_port_scans(file_path) == []
+def test_repeated_port_is_not_a_port_scan(tmp_path):
+    path = capture(
+        tmp_path,
+        "syn",
+        [(i / 100, 443) for i in range(50)]
+    )
+
+    assert detect_port_scans(path) == []
+
+
+def test_ack_packets_not_counted_as_syn(tmp_path):
+    path = capture(
+        tmp_path,
+        "ack",
+        [(i / 100, 10000 + i) for i in range(120)]
+    )
+
+    assert detect_port_scans(path) == []
+    assert detect_syn_floods(path) == []
+
+
+@pytest.mark.parametrize(
+    "detector,kind,key",
+    [
+        (detect_traffic_anomalies, "udp", "packet_count"),
+        (detect_syn_floods, "syn", "syn_count"),
+        (detect_port_scans, "syn", "port_count"),
+    ]
+)
+def test_separate_windows_not_combined(
+    tmp_path, detector, kind, key
+):
+    events = [
+        (i / 100, 10000 + i) for i in range(12)
+    ]
+
+    events += [
+        (120 + i / 100, 20000 + i) for i in range(15)
+    ]
+
+    # Reverse the capture order to verify timestamp sorting.
+    path = capture(tmp_path, kind, list(reversed(events)))
+
+    alerts = detector(path, threshold=10)
+
+    assert len(alerts) == 1
+    assert alerts[0][key] == 15
+
+
+def test_window_boundary_inclusive(tmp_path):
+    path = capture(
+        tmp_path,
+        "udp",
+        [(0, 53), (10, 53), (10.1, 53)]
+    )
+
+    alerts = detect_traffic_anomalies(
+        path, threshold=2, time_window=10
+    )
+
+    assert alerts[0]["packet_count"] == 2

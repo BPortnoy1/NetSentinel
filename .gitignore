@@ -236,3 +236,4 @@ samples/*.cap
 # Exported security reports
 netsentinel_alerts.csv
 netsentinel_alerts.json
+data/capture_alerts.sqlite3*
